@@ -26,8 +26,7 @@ int HPLMXP_bcast_1ring(T* SBUF, int SCOUNT, int ROOT, MPI_Comm COMM) {
   if(size <= 1) return (MPI_SUCCESS);
 
   /*One ring exchange to rule them all*/
-  int chunk_size = (1 << 21) / sizeof(T); // 2MB
-  // int chunk_size = (1<<18)/sizeof(T); // 256KB
+  int chunk_size = HPLMXP_bcast_chunk_bytes() / sizeof(T);
 
   chunk_size = std::min(chunk_size, SCOUNT);
 
