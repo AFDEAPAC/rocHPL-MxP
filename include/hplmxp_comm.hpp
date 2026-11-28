@@ -38,6 +38,24 @@ typedef enum {
 
 typedef MPI_Op HPLMXP_T_OP;
 
+/* Broadcast pipeline grain. The 2 MB default is unchanged when
+ * HPLMXP_BCAST_CHUNK_KB is unset; an isolated ring at this geometry measured
+ * 43.0 GB/s at 2 MB against 58.4 GB/s at 32 MB, the gap being a fixed ~13.8 us
+ * charged per chunk regardless of its size. Kept as a function so the four
+ * broadcast variants cannot drift apart. */
+inline int HPLMXP_bcast_chunk_bytes() {
+  static const int bytes = [] {
+    const char* e = getenv("HPLMXP_BCAST_CHUNK_KB");
+    if(!e || !*e) return 1 << 21;
+    const long kb = atol(e);
+    /* MPI counts are int and a chunk also has to stay inside the message, so
+     * refuse nonsense rather than silently truncating it. */
+    if(kb < 4 || kb > 262144) return 1 << 21;
+    return int(kb * 1024);
+  }();
+  return bytes;
+}
+
 #define HPLMXP_SUM MPI_SUM
 #define HPLMXP_MAX MPI_MAX
 #define HPLMXP_MIN MPI_MIN
