@@ -22,6 +22,14 @@
  */
 #include "hplmxp_pmisc.hpp"
 
+/* HPLMXP_bcast_chunk_bytes below uses getenv/atol, printf and
+ * MPI_Comm_rank. They arrive today through hplmxp_pmisc.hpp, but through
+ * two levels of transitive include -- name them here so a cleanup of
+ * those headers cannot break this one. */
+#include <cstdio>
+#include <cstdlib>
+#include <mpi.h>
+
 /*
  * ---------------------------------------------------------------------
  * #typedefs and data structures
@@ -38,20 +46,35 @@ typedef enum {
 
 typedef MPI_Op HPLMXP_T_OP;
 
-/* Broadcast pipeline grain. The 2 MB default is unchanged when
+/* Broadcast pipeline grain, shared by the four chunked ring variants so they
+ * cannot drift apart. The 2 MB default is unchanged when
  * HPLMXP_BCAST_CHUNK_KB is unset; an isolated ring at this geometry measured
  * 43.0 GB/s at 2 MB against 58.4 GB/s at 32 MB, the gap being a fixed ~13.8 us
- * charged per chunk regardless of its size. Kept as a function so the four
- * broadcast variants cannot drift apart. */
+ * charged per chunk regardless of its size.
+ *
+ * The value is read once on the first broadcast, after MPI_Init, and every
+ * rank must agree on it: the ring sizes each MPI_Irecv from its own
+ * chunk_size and never calls MPI_Get_count, so a rank that disagreed would
+ * truncate or hang rather than fail. srun --export=ALL and mpirun -x both
+ * carry it to every rank; the report below makes a mismatch visible. */
 inline int HPLMXP_bcast_chunk_bytes() {
   static const int bytes = [] {
     const char* e = getenv("HPLMXP_BCAST_CHUNK_KB");
-    if(!e || !*e) return 1 << 21;
-    const long kb = atol(e);
-    /* MPI counts are int and a chunk also has to stay inside the message, so
-     * refuse nonsense rather than silently truncating it. */
-    if(kb < 4 || kb > 262144) return 1 << 21;
-    return int(kb * 1024);
+    /* 4 KB floor keeps chunk_size >= 512 elements at 8 bytes; 256 MB ceiling
+     * keeps kb * 1024 inside int, which matters because chunk_size is an int
+     * that then meets size_t in chunk_size / sizeof(T). */
+    const long kb  = (e && *e) ? atol(e) : 0;
+    const bool ok  = (kb >= 4 && kb <= 262144);
+    const int  val = ok ? int(kb * 1024) : (1 << 21);
+    int rank = 0;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    if(rank == 0) {
+      if(e && *e && !ok)
+        printf("HPLMXP bcast chunk: HPLMXP_BCAST_CHUNK_KB=%s out of [4, 262144], using 2048 KB\n", e);
+      else
+        printf("HPLMXP bcast chunk: %d KB%s\n", val >> 10, (e && *e) ? "" : " (default)");
+    }
+    return val;
   }();
   return bytes;
 }
