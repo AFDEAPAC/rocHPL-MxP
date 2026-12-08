@@ -48,9 +48,10 @@ typedef MPI_Op HPLMXP_T_OP;
 
 /* Broadcast pipeline grain, shared by the four chunked ring variants so they
  * cannot drift apart. The 2 MB default is unchanged when
- * HPLMXP_BCAST_CHUNK_KB is unset; an isolated ring at this geometry measured
- * 43.0 GB/s at 2 MB against 58.4 GB/s at 32 MB, the gap being a fixed ~13.8 us
- * charged per chunk regardless of its size.
+ * HPLMXP_BCAST_CHUNK_KB is unset. An isolated ring shows a fixed per-chunk
+ * cost that does not scale with chunk size, so at 2 MB a significant fraction
+ * of each chunk's time is overhead rather than transfer; the curve flattens
+ * an order of magnitude higher and turns back down beyond that.
  *
  * The value is read once on the first broadcast, after MPI_Init, and every
  * rank must agree on it: the ring sizes each MPI_Irecv from its own
